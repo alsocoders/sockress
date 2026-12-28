@@ -40,6 +40,8 @@ export interface SockressClientOptions {
   fetchImpl?: typeof fetch;
   wsFactory?: WebSocketFactory;
   credentials?: RequestCredentials;
+  /** Explicit WebSocket Origin header (auto-detected from window.location.origin in browsers). */
+  origin?: string;
 }
 
 export interface SockressClientRequest {
@@ -87,7 +89,7 @@ type WebSocketLike = {
   off?(type: string, listener: (...args: unknown[]) => void): void;
 };
 
-export type WebSocketFactory = (url: string) => WebSocketLike;
+export type WebSocketFactory = (url: string, origin?: string) => WebSocketLike;
 
 interface PendingRequest {
   resolve: (value: SockressClientResponse<any>) => void;
@@ -107,6 +109,7 @@ interface NormalizedOptions {
   fetchImpl: typeof fetch;
   wsFactory?: WebSocketFactory;
   credentials: RequestCredentials;
+  origin?: string;
 }
 
 export class SockressClient {
@@ -126,7 +129,7 @@ export class SockressClient {
   private closeRequested = false;
 
   constructor(private readonly options: NormalizedOptions) {
-    if (options.autoConnect) {
+    if (options.autoConnect && isBrowser()) {
       this.connect().catch(() => {
         // Ignore initial connection failures, HTTP fallback will handle requests.
       });
@@ -154,6 +157,9 @@ export class SockressClient {
   }
 
   async connect(): Promise<void> {
+    if (!isBrowser()) {
+      return;
+    }
     if (!this.options.wsFactory) {
       this.socketEnabled = false;
       return;
@@ -161,8 +167,13 @@ export class SockressClient {
     if (this.ws && this.ws.readyState === 1) {
       return;
     }
+    const origin = this.options.origin ?? getBrowserOrigin();
+    if (!origin) {
+      this.socketEnabled = false;
+      return;
+    }
     const socketUrl = buildSocketUrl(this.options.baseUrl, this.options.socketPath);
-    this.ws = this.options.wsFactory(socketUrl);
+    this.ws = this.options.wsFactory(socketUrl, origin);
     this.attachSocketHandlers(this.ws);
   }
 
@@ -221,7 +232,7 @@ export class SockressClient {
   }
 
   private scheduleReconnect(): void {
-    if (!this.socketEnabled || !this.options.wsFactory) {
+    if (!isBrowser() || !this.socketEnabled || !this.options.wsFactory) {
       return;
     }
     this.reconnectAttempts += 1;
@@ -378,6 +389,9 @@ export class SockressClient {
     body?: unknown;
     timeout: number;
   }): Promise<SockressClientResponse<T>> {
+    if (!isBrowser()) {
+      throw new Error('Socket transport is unavailable outside the browser');
+    }
     if (!this.options.wsFactory) {
       this.socketEnabled = false;
       throw new Error('Socket transport is unavailable');
@@ -502,9 +516,11 @@ function normalizeOptions(options: SockressClientOptions): NormalizedOptions {
       return originalFetch.apply(globalThis, args);
     }) as typeof fetch;
   }
-  const wsFactory =
-    options.wsFactory ??
-    (typeof WebSocket !== 'undefined' ? (url: string) => new WebSocket(url) as WebSocketLike : undefined);
+  const browserOrigin = getBrowserOrigin();
+  const origin = options.origin ?? browserOrigin;
+  const wsFactory = isBrowser()
+    ? (options.wsFactory ?? createBrowserWsFactory())
+    : undefined;
   return {
     baseUrl: options.baseUrl.replace(/\/+$/, ''),
     socketPath: options.socketPath ?? '/sockress',
@@ -512,12 +528,31 @@ function normalizeOptions(options: SockressClientOptions): NormalizedOptions {
     timeout: options.timeout ?? 15_000,
     reconnectInterval: options.reconnectInterval ?? 1_000,
     maxReconnectInterval: options.maxReconnectInterval ?? 15_000,
-    autoConnect: options.autoConnect ?? true,
-    preferSocket: options.preferSocket ?? true,
+    autoConnect: isBrowser() ? (options.autoConnect ?? true) : false,
+    preferSocket: isBrowser() ? (options.preferSocket ?? true) : false,
     fetchImpl,
     wsFactory,
-    credentials: options.credentials ?? 'include'
+    credentials: options.credentials ?? 'include',
+    origin
   };
+}
+
+function isBrowser(): boolean {
+  return typeof window !== 'undefined' && typeof window.document !== 'undefined';
+}
+
+function getBrowserOrigin(): string | undefined {
+  if (!isBrowser()) {
+    return undefined;
+  }
+  return window.location?.origin || undefined;
+}
+
+function createBrowserWsFactory(): WebSocketFactory | undefined {
+  if (typeof WebSocket === 'undefined') {
+    return undefined;
+  }
+  return (url: string) => new WebSocket(url) as WebSocketLike;
 }
 
 async function serializeBodyForSocket(body: unknown): Promise<unknown> {

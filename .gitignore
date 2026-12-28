@@ -40,3 +40,10 @@ temp/
 *.tmp
 
 
+
+# Added by local GitHub backup
+*.zip
+gdrive_token.json
+unity/
+*.glb
+*.blend

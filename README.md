@@ -187,3 +187,7 @@ For issues, questions, or contributions, please visit:
 - **Issues:** https://github.com/alsocoders/sockress/issues
 - **Email:** hello@alsocoder.com
 
+## Backup metadata
+
+- Local source path: `D:\Web & App & Package\Sockress`
+- GitHub repository: `alsocoders/sockress`

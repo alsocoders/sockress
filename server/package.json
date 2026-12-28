@@ -29,7 +29,7 @@
   "homepage": "https://alsocoder.com",
   "repository": {
     "type": "git",
-    "url": "https://github.com/alsocoders/sockress"
+    "url": "git+https://github.com/alsocoders/sockress.git"
   },
   "bugs": {
     "url": "https://github.com/alsocoders/sockress/issues"
